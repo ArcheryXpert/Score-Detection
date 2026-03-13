@@ -1,1 +1,1 @@
-# ArcheryXpert-Score-Prediction
+# ArcheryXpert-Score-Detection
