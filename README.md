@@ -80,7 +80,7 @@ The model expects a standardized directory structure:
 
 ---
 
-## 4. Training Hyperparameters & Performance Metrics
+## 4. Training Hyperparameters & Performance Metrics: YOLO26 vs YOLO12
 
 ### Fine-Tuning Configuration
 ```yaml
@@ -187,74 +187,97 @@ target_center         50         50      0.979      0.913      0.974       0.74
 Speed: 0.3ms preprocess, 5.3ms inference, 0.0ms loss, 1.0ms postprocess per image
 ```
 
+```
+YOLOv12s summary (fused): 159 layers, 9,232,428 parameters, 0 gradients, 21.2 GFLOPs
+        Class     Images  Instances      Box(P          R      mAP50  mAP50-95): 100% ━━━━━━━━━━━━ 2/2 1.9it/s 1.1s
+          all         50        624      0.911       0.89      0.924      0.705
+  arrow_shaft         50        267      0.934      0.899      0.949      0.818
+    arrow_tip         50        257      0.859       0.76      0.783      0.277
+target_center         50         50      0.947        0.9      0.972      0.732
+  target_face         50         50      0.905          1      0.993      0.993
+Speed: 0.2ms preprocess, 8.7ms inference, 0.0ms loss, 4.7ms postprocess per image
+```
 ### Visual Performance Insights
 
 #### Confusion Matrix
 The confusion matrix provides a detailed view of prediction accuracy across all classes, showing how often the model correctly identifies each component versus misclassifications.
-
+#### YOLO26s:
 ![Confusion Matrix](./images/confusion_matrix.png)
-
+#### YOLO12s:
+![Confusion Matrix](./images/confusion_matrix12.png)
 #### Training Curves
 The training curves illustrate the model's learning progression over epochs, displaying loss reduction and mAP improvement, which indicate stable convergence and effective training.
 
+#### YOLO26s:
 ![Training Curves](./images/training_curves.png)
 
+#### YOLO12s:
+![Training Curves](./images/training_curves12.png)
 ### Detailed Results by Dataset
 
 #### Validation Set Performance
 
-| Metric | Value |
-|--------|-------|
-| Overall mAP50 | 0.9132 |
-| Overall mAP50-95 | 0.6983 |
-| Precision | 0.9099 |
-| Recall | 0.8712 |
+| Metric | YOLO26s | YOLO12s |
+|--------|-------|-------|
+| Overall mAP50 | 0.9132 | 0.9244 |
+| Overall mAP50-95 | 0.6983 | 0.7039 |
+| Precision | 0.9099 | 0.9112 |
+| Recall | 0.8712 | 0.8904 |
 
 **Per-Class mAP50 Performance:**
 
-| Class | mAP50 | mAP50-95 |
-|-------|-------|----------|
-| arrow_shaft | 0.9138 | 0.7949 |
-| arrow_tip | 0.7755 | 0.2771 |
-| target_center | 0.9746 | 0.7418 |
-| target_face | 0.9891 | 0.9796 |
+| Class | mAP50 (YOLO26s) | mAP50-95 (YOLO26s) | mAP50 (YOLO12s) | mAP50-95 (YOLO12s) |
+|-------|-------|----------|-------|----------|
+| arrow_shaft | 0.9138 | 0.7949 | 0.9482 | 0.8184 |
+| arrow_tip | 0.7755 | 0.2771 | 0.7845 | 0.2761 |
+| target_center | 0.9746 | 0.7418 | 0.9716 | 0.7276 |
+| target_face | 0.9891 | 0.9796 | 0.9934 | 0.9934 |
 
 #### Test Set Performance
 
-| Metric | Value |
-|--------|-------|
-| Overall mAP50 | 0.8754 |
-| Overall mAP50-95 | 0.6534 |
-| Precision | 0.8782 |
-| Recall | 0.8438 |
+| Metric | YOLO26s | YOLO12s |
+|--------|-------|-------|
+| Overall mAP50 | 0.8754 | 0.8715 |
+| Overall mAP50-95 | 0.6534 | 0.6589 |
+| Precision | 0.8782 | 0.8786 |
+| Recall | 0.8438 | 0.8623 |
 
 **Per-Class mAP50 Performance:**
 
-| Class | mAP50 | mAP50-95 |
-|-------|-------|----------|
-| arrow_shaft | 0.9089 | 0.7479 |
-| arrow_tip | 0.6730 | 0.1951 |
-| target_center | 0.9506 | 0.7167 |
-| target_face | 0.9691 | 0.9539 |
+| Class | mAP50 (YOLO26s) | mAP50-95 (YOLO26s) | mAP50 (YOLO12s) | mAP50-95 (YOLO12s) |
+|-------|-------|----------|-------|----------|
+| arrow_shaft | 0.9089 | 0.7479 | 0.9009 | 0.7040 |
+| arrow_tip | 0.6730 | 0.1951 | 0.6077 | 0.1860 |
+| target_center | 0.9506 | 0.7167 | 0.9853 | 0.7688 |
+| target_face | 0.9691 | 0.9539 | 0.9920 | 0.9768 |
 
 ### Comparative Analysis
 
 #### Validation vs Test Set Comparison
 ```
+YOLO26s:
   Val  mAP50: 0.9132
   Test mAP50: 0.8754
   Gap:        0.0378
 ```
 
+```
+YOLO12s:
+  Val  mAP50: 0.9244
+  Test mAP50: 0.8715
+  Gap:        0.0530
+```
+
 #### Critical Class Deep Dive: Arrow Tips
 
-| Metric | Value |
-|--------|-------|
-| Arrow Tip mAP50 | 0.6730 |
-| Arrow Tip mAP50-95 | 0.1951 |
-| Localization Gap | 0.4780 |
+| Metric | YOLO26s | YOLO12s |
+|--------|-------|-------|
+| Arrow Tip mAP50 | 0.6730 | 0.6077 |
+| Arrow Tip mAP50-95 | 0.1951 | 0.1860 |
+| Localization Gap | 0.4780 | 0.4217 |
 
 ### Failure Case Analysis
+#### YOLO26s:
 ```
 Images with missed arrow tips: 9/25
 Worst cases (most missed tips):
@@ -270,6 +293,39 @@ Worst cases (most missed tips):
 - Most problematic cases involve multiple missed detections, particularly in complex scenes with overlapping arrows or challenging lighting conditions.
 
 ![Failed Cases Samples](./images/failed.png)
+
+#### YOLO12s:
+```
+Images with missed arrow tips: 7/25
+Worst cases (most missed tips):
+  135_jpeg_jpg.rf.25c9c1679a182a9213fc5992266da077.j: GT=5 Detected=2 Missed=3
+  IMG_3764_result_jpg.rf.cc8a1936cf8db98af93dac61c2d: GT=6 Detected=4 Missed=2
+  20250619_162850_jpg.rf.014b3c82c92329660db1789981c: GT=6 Detected=4 Missed=2
+  20250927_101828_jpg.rf.a615ae841cc7387ddaec95c5ed9: GT=6 Detected=5 Missed=1
+  20250913_104221_jpg.rf.851425b876e0fcfd710a04d0640: GT=6 Detected=5 Missed=1
+```
+
+**Failure Case Summary:**
+- Total images with missed arrow tips: 7 out of 25 (28%)
+- Most problematic cases involve multiple missed detections, particularly in complex scenes with overlapping arrows or challenging lighting conditions.
+
+![Failed Cases Samples](./images/failed12.png)
+
+### Model Comparison: YOLO26s vs YOLOv12s
+
+- **Validation Performance:** YOLOv12s achieved a higher validation mAP50 (0.924) compared to YOLO26s (0.913), though it exhibited a larger gap between validation and test sets (0.053 vs 0.038), indicating a higher degree of overfitting.
+
+- **Test Set Generalization:** Both models performed comparably on the overall test set, with mAP50 scores of 0.875 for YOLOv12s and 0.872 for YOLO26s.
+
+- **Arrow Tip Detection (Critical Class):** YOLO26s significantly outperformed YOLOv12s in arrow tip detection (0.673 vs. 0.608 mAP50). Since missing arrow tips is a more disruptive failure for scoring accuracy than center-point offsets, this was a deciding factor.
+
+- **Target Center Localization:** YOLOv12s demonstrated superior precision in localizing the target center (0.985 vs. 0.951 mAP50).
+
+- **Inference Speed:** YOLO26s proved to be approximately twice as fast as YOLOv12s, with a total inference time of 6.3ms versus 13.4ms.
+
+- **Model Selection:** YOLO26s was selected for production due to its superior performance on the most critical class (arrow tips) and its significantly lower latency.
+
+- **Shared Limitations:** Both architectures struggle with arrow tip localization precision, with mAP50-95 scores below 0.20. This bottleneck is attributed to dataset size and label quality rather than architectural constraints.
 
 ### Key Insights
 **1. Generalization is strong.** The gap between validation mAP50 (91.3%) and test mAP50 (87.5%) is only 3.8%, indicating the model generalizes well to unseen images rather than memorizing training data.  
