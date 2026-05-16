@@ -343,4 +343,261 @@ Model was trained on a dataset of approximately 500 images — performance is ex
 ---
 
 ## 6. Scoring Logic & Integration Pipeline
+Overall Flow:
+
+Image → Perspective Correction → YOLO Detection → Geometry Resolution → Score Calculation → Visualization.
+
 Detection is only half the battle. Once the YOLO26 engine returns coordinates, they are processed by a **Custom Geometric Engine**:
+
+### Project Structure:
+
+```
+archery/
+├── models/
+│   └── best.pt
+├── src/
+│   ├── visualize_inference.py      # drawing results for single inference
+│   ├── detection.py                # YOLO inference
+│   ├── perspective.py              # HSV + ellipse + affine warp
+│   ├── geometry.py                 # distance calc + score lookup
+│   └── visualize.py                # drawing results
+├── main.py                         # entry point
+├── labeling.py                     # auto-label new images using model
+└── config.py                       # all constants and paths
+```
+
+### Methodology
+
+The pipeline operates entirely in **pixel coordinates**, every module (perspective, detection, geometry, visualization) produces and consumes pixel-space values. This eliminates the normalization mismatch that is common in systems that mix YOLO's 0–1 normalized outputs with pixel-space geometry.
+
+---
+
+#### Stage 1 — Perspective Correction (`perspective.py`)
+
+Photographs of archery targets are rarely taken head-on. Camera tilt causes the circular target to appear as an **ellipse** in the image. If we score directly on the tilted image, arrows near the edges get systematically wrong scores because distances are compressed along the tilt axis. Perspective correction warps the image so the target becomes circular again, restoring true radial distances.
+
+**Step 1.1 — Red Zone Isolation via HSV Color Space**
+
+The red scoring zone (rings 7 and 8) provides a reliable structural marker because red is the most chromatically distinct color on a WA target face. We convert the image from BGR to **HSV** (Hue, Saturation, Value) because red pixels cluster tightly in hue space, making them easier to isolate than in RGB where red is spread across channels.
+
+Red wraps around the hue cylinder in HSV (0° and 360° are both red), so we use **two separate hue ranges** to capture it completely:
+
+```python
+# Range 1: hue 0–10° (orange-red end)
+RED_HSV_LOWER_1 = (0,   80, 80)
+RED_HSV_UPPER_1 = (10,  255, 255)
+
+# Range 2: hue 170–180° (magenta-red end)
+RED_HSV_LOWER_2 = (170, 80, 80)
+RED_HSV_UPPER_2 = (180, 255, 255)
+```
+
+The saturation and value thresholds ($S \geq 80$, $V \geq 80$) reject white-ish and dark pixels that might have red-ish hue due to noise. The two binary masks are combined with `cv2.bitwise_or` to produce a single red mask.
+
+**Step 1.2 — Morphological Cleanup**
+
+The raw red mask contains noise (small red-ish artifacts outside the target) and gaps (where arrows, text, or shadows occlude the red ring). We apply two morphological operations using a **7×7 kernel**:
+
+1. **MORPH_CLOSE** (dilation → erosion): Fills small holes *inside* the red region. Arrow shafts crossing the red zone create thin black lines in the mask; closing seals them.
+2. **MORPH_OPEN** (erosion → dilation): Removes small noise *outside* the red region. Stray red pixels from fletchings, clothing, or background objects are eliminated.
+
+The order matters, closing first preserves the red zone's shape before opening trims exterior noise.
+
+**Step 1.3 — Contour Extraction and Ellipse Fitting**
+
+We extract external contours from the cleaned mask using `cv2.findContours` and select the **largest contour by area** — this is the red scoring zone. OpenCV's `cv2.fitEllipse` fits a rotated ellipse to this contour using least-squares optimization, returning three parameters:
+
+- **center** $(c_x, c_y)$: the ellipse center in pixel coordinates
+- **axes** $(w, h)$: the full width and height of the ellipse
+- **angle** $\theta$: rotation angle in degrees
+
+The **aspect ratio** (semi-minor / semi-major) tells us how much perspective distortion exists. A ratio of 1.0 means the target is already perfectly circular; lower values indicate more tilt.
+
+**Step 1.4 — Affine Warp (Ellipse → Circle)**
+
+To correct the perspective, we compute an affine transformation that maps the detected ellipse onto a circle. The output circle has a radius equal to the ellipse's **semi-major axis** (the larger half-axis), preserving the maximum resolution.
+
+The transformation requires three point correspondences. We choose the points that represent the true vertical and horizontal extrema of the rotated ellipse: the topmost, rightmost, and bottommost points.
+
+The ellipse boundary in image coordinates uses a parametric form with rotation angle $\phi$:
+
+$$
+\begin{aligned}
+ x(t) &= c_x + a\cos t \cos\phi - b\sin t \sin\phi \\
+ y(t) &= c_y + a\cos t \sin\phi + b\sin t \cos\phi
+\end{aligned}
+$$
+
+where $a$ and $b$ are the semi-major and semi-minor axes, respectively.
+
+To find the top/bottom points, we set the vertical derivative to zero:
+
+$$\frac{dy}{dt} = -a\sin t\,\sin\phi + b\cos t\,\cos\phi = 0$$
+
+which gives:
+
+$$\tan t_y = \frac{b\cos\phi}{a\sin\phi}$$
+
+To find the left/right points, we set the horizontal derivative to zero:
+
+$$\frac{dx}{dt} = -a\sin t\,\cos\phi - b\cos t\,\sin\phi = 0$$
+
+which gives:
+
+$$\tan t_x = -\frac{b\sin\phi}{a\cos\phi}$$
+
+In code we compute these robustly with `arctan2`:
+
+```python
+t_y = np.arctan2(b * np.cos(phi), a * np.sin(phi))
+t_x = np.arctan2(-b * np.sin(phi), a * np.cos(phi))
+```
+
+Each of those angles produces two extrema on the ellipse, separated by $\pi$ radians, so we evaluate both $t$ and $t + \pi$ and then choose:
+
+- `top` as the point with minimum $y$
+- `right` as the point with maximum $x$
+- `bottom` as the point with maximum $y$
+
+These points are then paired with the corresponding circle points:
+
+| Point | Source (on ellipse) | Destination (on circle) |
+|-------|---|---|
+| Top | Rotated ellipse top extremum | $(c_x, c_y - r)$ |
+| Right | Rotated ellipse right extremum | $(c_x + r, c_y)$ |
+| Bottom | Rotated ellipse bottom extremum | $(c_x, c_y + r)$ |
+
+Because the affine transform is determined by three non-collinear pairs, choosing the ellipse extrema ensures the warp aligns the ellipse’s orientation, center, and scale with the destination circle. The 2×3 affine matrix $M$ is computed via `cv2.getAffineTransform(src, dst)` and applied to the entire image using `cv2.warpAffine`. After warping, the target face appears circular and all radial distances are geometrically correct.
+
+**Step 1.5 — Full Target Radius Estimation**
+
+The detected ellipse corresponds only to the **red zone**, not the full target. On a standard WA 122cm outdoor target, the red zone (rings 7–8) extends to 40% of the total target radius. We use a configurable ratio (`RED_ZONE_RATIO = 0.4`) to scale up:
+
+$$R_{\text{full}} = \frac{r_{\text{red zone}}}{\text{RED\_ZONE\_RATIO}}$$
+
+The center coordinates are also updated to account for the affine transformation by transforming the original center point through the same matrix $M$.
+
+The function returns:
+- The **warped image** (target is now circular)
+- The **affine matrix** $M$ (for transforming other coordinates if needed)
+- A **target dict** `{cx, cy, radius}` in pixels — the estimated center and full target radius in the corrected image
+
+![Perspective Steps](./images/perspective_steps1.png)
+---
+
+#### Stage 2 — YOLO Detection (`detection.py`)
+
+The YOLO26s model runs on the **perspective-corrected image** and detects four object classes:
+
+| Class | Purpose | Output Used |
+|-------|---------|-------------|
+| `arrow_tip` | Point of impact on the target | Center $(c_x, c_y)$ for scoring |
+| `arrow_shaft` | Arrow body visible on the target | Used to refine tip position via direction |
+| `target_center` | The X-ring / 10-ring bullseye | Provides a precise center reference |
+| `target_face` | The full target boundary | Fallback for radius estimation |
+
+All coordinates are returned in **pixel space** (using `box.xywh` instead of the normalized `box.xywhn`), so they can be directly compared with the pixel-space geometry from the perspective correction stage.
+
+The model runs with `conf=0.25`, `iou=0.45`, and `max_det=20`. For `target_face` and `target_center`, only the highest-confidence detection is kept. All `arrow_tip` and `arrow_shaft` detections are collected into lists.
+
+![Yolo Score Detection](./images/output_yolo_detection.png)
+
+---
+
+#### Stage 3 — Geometry Resolution (`geometry.py`)
+
+The geometry resolver determines the **best center** and **best radius** for scoring by fusing information from two independent sources: the perspective correction stage (HSV-based) and the YOLO detection stage.
+
+**Center Selection Priority:**
+1. **YOLO `target_center`** (highest priority): The model detects a tight bounding box around the X-ring; its center point is the most spatially precise locator available.
+2. **Ellipse center** (from perspective.py): The centroid of the fitted red zone ellipse, transformed through the affine warp.
+3. **YOLO `target_face`** center (fallback): The center of the full target bounding box; least precise but still functional.
+
+**Radius Selection Priority:**
+1. **Ellipse-based radius** (highest priority): Already scaled by `RED_ZONE_RATIO` to represent the full target radius.
+2. **YOLO `target_face` width / 2** (fallback): Uses the face bounding box as an approximation of the target diameter.
+
+**Cross-Validation:** When both sources provide a center, the resolver computes the Euclidean distance between them. If the mismatch exceeds **30 pixels**, a warning is logged, this can indicate that the perspective correction drifted or that the YOLO detection is inaccurate.
+
+---
+
+#### Stage 4 — Score Calculation (`geometry.py`)
+
+**Step 4.1 — Arrow Tip Refinement**
+
+YOLO's bounding boxes have limited localization precision for small objects like arrow tips (mAP50-95 of only 19.5%). To compensate, we refine each tip's position using its associated **arrow shaft**:
+
+1. For each detected tip, find the nearest shaft (by Euclidean distance).
+2. If the nearest shaft is within **50 pixels**, use it, otherwise the shaft likely belongs to a different arrow.
+3. Compute a refined position by projecting along the shaft's direction (estimated from its bounding box aspect ratio) to the shaft's far endpoint.
+4. **Weighted blend** the original tip position with the shaft-refined position: $P_{\text{final}} = P_{\text{tip}} \cdot w + P_{\text{shaft}} \cdot (1 - w)$, where $w$ is the tip's detection confidence. High-confidence tips are trusted more; low-confidence tips rely more on shaft geometry.
+
+**Step 4.2 — Distance Ratio Computation**
+
+For each refined tip position $(t_x, t_y)$, we compute:
+
+$$d = \sqrt{(t_x - c_x)^2 + (t_y - c_y)^2}$$
+
+$$\text{ratio} = \frac{d}{R_{\text{full}}}$$
+
+This ratio is target-size-invariant: a ratio of 0.0 means dead center (X-ring), 1.0 means the outer edge of ring 1, and values above 1.0 are misses. The angle $\alpha = \text{atan2}(t_y - c_y, t_x - c_x)$ captures the clock direction (useful for placing arrows on a clean target diagram in the application).
+
+**Step 4.3 — Ring Lookup**
+
+The ratio is compared against the **WA 122cm ring table**, which defines the outer edge of each ring as a fraction of the total target radius:
+
+```
+Ring    Outer Edge Ratio    Score
+─────   ────────────────    ─────
+X       0.05                10
+10      0.1                 10
+9       0.2                 9
+8       0.3                 8
+7       0.4                 7
+6       0.5                 6
+5       0.6                 5
+4       0.7                 4
+3       0.8                 3
+2       0.9                 2
+1       1.0                 1
+Miss    > 1.0               0
+```
+
+The first ring whose outer edge exceeds the tip's ratio determines the score. Note that both the inner X-ring and the outer 10-ring score 10 points, matching WA rules.
+
+**Step 4.4 — Boundary Detection**
+
+Arrows landing near ring boundaries are the most common source of scoring disputes. The system flags any arrow whose ratio falls within **±0.015** (the `BOUNDARY_TOLERANCE`) of any ring edge. These arrows are marked with `is_boundary: true` in the output and displayed with an orange warning border in the visualization. This alerts the user that manual verification may be needed.
+
+---
+
+#### Stage 5 — Visualization (`visualize.py`)
+
+The final stage renders scoring results on the perspective-corrected image:
+
+- **Concentric ring overlays**: The full target radius, red zone boundary, black zone boundary, and white zone boundary are drawn as circles centered on the resolved center point. These should visually align with the actual rings on the target.
+- **Arrow shaft boxes**: Orange rectangles around detected shafts, showing what the model identified.
+- **Scored arrow markers**: Each tip is drawn as a filled circle colored by its score (gold for 10/9, red for 8/7, blue for 6/5, black for 4/3, white for 2/1, gray for miss). The numeric score is displayed next to each marker.
+- **Boundary warnings**: Tips near ring edges get an orange border ring instead of black, providing visual indication of scoring uncertainty.
+
+---
+
+#### Stage 6 — Output
+
+The pipeline returns a structured dictionary:
+
+```python
+{
+    'image':       'filename.jpg',
+    'arrows':      [
+        {'score': 10, 'ratio': 0.0312, 'angle': 45.2, 'is_boundary': False,
+         'x': 412.3, 'y': 438.1, 'confidence': 0.87},
+        ...
+    ],
+    'total':       58,
+    'arrow_count': 6,
+    'boundaries':  [3]  # indices of arrows near ring edges
+}
+```
+![Final Score Detected](./images/output_score1.png)
+

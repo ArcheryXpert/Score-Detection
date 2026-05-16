@@ -3,7 +3,7 @@ import matplotlib.pyplot as plt
 from ultralytics import YOLO
 from pathlib import Path
 
-model = YOLO('./data/archery_yolo26_model/best.pt')
+model = YOLO('./models/best.pt')
 
 COLORS = {
     'arrow_shaft':   (255, 165, 0),
