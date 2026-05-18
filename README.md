@@ -483,6 +483,26 @@ The function returns:
 - A **target dict** `{cx, cy, radius}` in pixels — the estimated center and full target radius in the corrected image
 
 ![Perspective Steps](./images/perspective_steps1.png)
+
+#### Observations and Other Approaches
+This section was one of the most important parts of the project because it directly affects the accuracy of all later stages. I tested several approaches, including the affine warp using three points described above, but the results were inconsistent. The main issues were:
+- After warping, the ellipse center could be far from the YOLO-detected target center, which proved to be more reliable. For that reason, the pipeline prefers the YOLO target center over the ellipse center.
+- Some images produced perfect results, while others missed one or more arrows. Further debugging showed that the full target radius estimated from the red-zone ellipse was not accurate enough. A small radius error propagated outward through each ring and caused the warped outer rings to deviate significantly from the true image.
+
+![Output Debug 1](./images/output_debug1.png)
+
+Because this stage is the foundation for the entire scoring pipeline, even a small geometric error can invalidate later steps. I investigated several possible failure modes:
+- Radius assumption: the initial estimate used the ellipse major axis. I also tried using the minor axis and the average of both axes. The output still suffered from the same distortion; only the warped image scale changed.
+
+![Output Debug Axes Minor](./images/output_debug_minor.png)
+![Output Debug Axes Average](./images/output_debug_avg.png)
+
+- Transformation type: I replaced the affine transform with a full homography using four points via `cv2.getPerspectiveTransform(src_pts, dst_pts)`, adding the leftmost circle point as a fourth correspondence. The same propagated error remained.
+
+![Output Debug Homography](./images/output_debug2.png)
+
+- Point selection: I suspected the three or four point correspondences might be too similar when aligned with the major axis. However, changing the radius assumption to the axis average did not improve the result, so that hypothesis appears unlikely.
+
 ---
 
 #### Stage 2 — YOLO Detection (`detection.py`)

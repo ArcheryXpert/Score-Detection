@@ -2,6 +2,7 @@ import cv2
 import matplotlib.pyplot as plt
 from ultralytics import YOLO
 from pathlib import Path
+from config import IMAGES_DIR
 
 model = YOLO('./models/best.pt')
 
@@ -66,6 +67,8 @@ def visualize_by_class(image_path, conf_threshold=0.25):
 
     plt.suptitle(Path(image_path).name, fontsize=12)
     plt.tight_layout()
-    plt.savefig('./images/detection_by_class.png', dpi=150, bbox_inches='tight')
+    IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+    save_path = IMAGES_DIR / 'detection_by_class.png'
+    plt.savefig(save_path, dpi=150, bbox_inches='tight')
     plt.show()
-    print("Saved: detection_by_class.png")
+    print(f"Saved: {save_path}")

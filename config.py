@@ -2,7 +2,7 @@ from pathlib import Path
 
 # Paths
 MODEL_PATH = Path('./models/best.pt')
-IMAGES_DIR = Path('./images')
+IMAGES_DIR = Path('./images/results')
 
 # Model settings
 CONF_THRESHOLD = 0.25

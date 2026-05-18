@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 from config import (
     RED_HSV_LOWER_1, RED_HSV_UPPER_1,
     RED_HSV_LOWER_2, RED_HSV_UPPER_2,
-    MORPH_KERNEL_SIZE, RED_ZONE_RATIO
+    MORPH_KERNEL_SIZE, RED_ZONE_RATIO, IMAGES_DIR
 )
 
 def _points_on_ellipse(center, axes, angle_deg):
@@ -39,8 +39,9 @@ def _points_on_ellipse(center, axes, angle_deg):
     top = pts[np.argmin(pts[:, 1])]
     right = pts[np.argmax(pts[:, 0])]
     bot = pts[np.argmax(pts[:, 1])]
+    left = pts[np.argmin(pts[:, 0])]
 
-    return top, right, bot
+    return top, right, bot, left
 
 def correct_perspective(image):
     """
@@ -119,7 +120,8 @@ def correct_perspective(image):
             axs[i].set_title(f'Skipped — {reason}')
             axs[i].axis('off')
         plt.tight_layout()
-        plt.savefig('./images/perspective_steps.png', dpi=150, bbox_inches='tight')
+        save_path = IMAGES_DIR / 'perspective_steps.png'
+        plt.savefig(save_path, dpi=150, bbox_inches='tight')
         plt.close()
 
     if not contours:
@@ -174,15 +176,16 @@ def correct_perspective(image):
     
     # 6. Compute the correct src points on the *rotated* ellipse.
     #    Then build matching dst points on the output circle.
-    src_top, src_right, src_bot = _points_on_ellipse(center, axes, angle_deg)
+    src_top, src_right, src_bot, src_left = _points_on_ellipse(center, axes, angle_deg)
 
     cx, cy = center
     dst_top   = np.float32([cx,     cy - r])
     dst_right = np.float32([cx + r, cy    ])
     dst_bot   = np.float32([cx,     cy + r])
+    dst_left  = np.float32([cx - r, cy    ])
 
-    src_pts = np.float32([src_top,  src_right,  src_bot])
-    dst_pts = np.float32([dst_top,  dst_right,  dst_bot])
+    src_pts = np.float32([src_top,  src_right,  src_bot, src_left])
+    dst_pts = np.float32([dst_top,  dst_right,  dst_bot, dst_left])
 
     # Plot 5 — transformation point pairs overlaid on original image
     points_img = image.copy()
@@ -193,20 +196,20 @@ def correct_perspective(image):
     cv2.circle(points_img, (int(cx), int(cy)), int(r), (0, 165, 255), 2)   # orange circle
 
     # Draw src→dst connecting lines
-    for src_pt, dst_pt in zip([src_top, src_right, src_bot],
-                               [dst_top, dst_right, dst_bot]):
+    for src_pt, dst_pt in zip([src_top, src_right, src_bot, src_left],
+                               [dst_top, dst_right, dst_bot, dst_left]):
         cv2.line(points_img,
                  (int(src_pt[0]), int(src_pt[1])),
                  (int(dst_pt[0]), int(dst_pt[1])),
                  (255, 255, 255), 2)
 
     # Draw src points (red = on ellipse)
-    for pt in [src_top, src_right, src_bot]:
+    for pt in [src_top, src_right, src_bot, src_left]:
         cv2.circle(points_img, (int(pt[0]), int(pt[1])), dot_radius, (0, 0, 255), -1)
         cv2.circle(points_img, (int(pt[0]), int(pt[1])), dot_radius + 2, (255, 255, 255), 2)  # white ring
 
     # Draw dst points (blue = on output circle)
-    for pt in [dst_top, dst_right, dst_bot]:
+    for pt in [dst_top, dst_right, dst_bot, dst_left]:
         cv2.circle(points_img, (int(pt[0]), int(pt[1])), dot_radius, (255, 0, 0), -1)
         cv2.circle(points_img, (int(pt[0]), int(pt[1])), dot_radius + 2, (255, 255, 255), 2)  # white ring
 
@@ -219,8 +222,8 @@ def correct_perspective(image):
     # 7. Apply the affine warp
     print(f"  Applying affine warp  r={r:.1f}px")
 
-    M = cv2.getAffineTransform(src_pts, dst_pts)
-    corrected = cv2.warpAffine(image, M, (w, h),
+    M = cv2.getPerspectiveTransform(src_pts, dst_pts)
+    corrected = cv2.warpPerspective(image, M, (w, h),
                                flags=cv2.INTER_LINEAR,
                                borderMode=cv2.BORDER_REPLICATE)
 
@@ -237,7 +240,8 @@ def correct_perspective(image):
     axs[8].axis('off')
 
     plt.tight_layout()
-    plt.savefig('./images/perspective_steps.png', dpi=150, bbox_inches='tight')
+    save_path = IMAGES_DIR / 'perspective_steps.png'
+    plt.savefig(save_path, dpi=150, bbox_inches='tight')
     plt.close()
 
     return corrected, M, target

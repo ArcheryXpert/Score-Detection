@@ -212,3 +212,4 @@ data/**
 .DS_Store
 
 models/**
+images/results/**

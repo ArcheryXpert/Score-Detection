@@ -1,6 +1,6 @@
 import cv2
 import matplotlib.pyplot as plt
-from config import RED_ZONE_RATIO
+from config import RED_ZONE_RATIO, WA_122_RINGS
 
 COLORS = {
     'arrow_tip':     (0,   255, 0),
@@ -98,14 +98,13 @@ def draw_geometry_debug(image, target_data, detections, center, radius):
     vis = cv2.cvtColor(image, cv2.COLOR_BGR2RGB).copy()
     cx_px = int(center[0])
     cy_px = int(center[1])
-    r_px = int(radius)
 
-    # Resolved target circle and center.
-    cv2.circle(vis, (cx_px, cy_px), r_px, (255, 255, 255), 1)
-    cv2.circle(vis, (cx_px, cy_px), int(RED_ZONE_RATIO * r_px), (255, 255, 255), 1)
-    cv2.circle(vis, (cx_px, cy_px), 5, (255, 255, 255), -1)
-    cv2.putText(vis, 'resolved center', (cx_px + 8, cy_px - 10),
-               cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+    for r, s in WA_122_RINGS:
+        ring_radius = int(r * radius)
+        cv2.circle(vis, (cx_px, cy_px), ring_radius, (255, 255, 255), 1)
+        cv2.putText(vis, f'{s}', (cx_px + ring_radius - 10, cy_px - 10),
+                   cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+    
 
     # Perspective-derived target_data center if available.
     if target_data is not None:

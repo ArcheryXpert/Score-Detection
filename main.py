@@ -7,6 +7,7 @@ from src.detection    import detect
 from src.perspective  import correct_perspective
 from src.geometry     import resolve_geometry, calculate_scores
 from src.visualize    import draw_yolo_detections, draw_score_results, draw_geometry_debug, show
+from config import IMAGES_DIR
 
 def score_image(image_path, visualize=True, save=False):
     """
@@ -76,9 +77,15 @@ def score_image(image_path, visualize=True, save=False):
         score_img = draw_score_results(corrected, scored)
         debug_img = draw_geometry_debug(corrected, target_data, detections, center, radius)
 
-        detection_path = f"./images/output_detection_{image_path.stem}.png" if save else None
-        score_path = f"./images/output_score_{image_path.stem}.png" if save else None
-        debug_path = f"./images/output_debug_{image_path.stem}.png" if save else None
+        if save:
+            IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+            detection_path = IMAGES_DIR / f"output_detection_{image_path.stem}.png"
+            score_path = IMAGES_DIR / f"output_score_{image_path.stem}.png"
+            debug_path = IMAGES_DIR / f"output_debug_{image_path.stem}.png"
+        else:
+            detection_path = None
+            score_path = None
+            debug_path = None
 
         show(detection_img,
              title=f"{image_path.name} — YOLO Detections",
