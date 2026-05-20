@@ -16,7 +16,6 @@ This project transitions archery scoring from manual logging to a high-precision
 - [Performance Results and Analysis](#performance-results-and-analysis)
 - [Scoring Logic and Integration Pipeline](#scoring-logic-and-integration-pipeline)
 - [Limitations and Known Issues](#limitations-and-known-issues)
-- [Roadmap](#roadmap)
 
 ---
 
