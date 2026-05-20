@@ -62,44 +62,44 @@ def resolve_geometry(target_data, detections):
     return center, radius, None
 
 
-# def refine_tip(tip, shafts):
-#     """
-#     Use nearest shaft direction to refine tip position.
-#     Returns (x, y) in pixel coordinates.
-#     """
-#     if not shafts:
-#         return tip['cx'], tip['cy']
+def refine_tip(tip, shafts):
+    """
+    Use nearest shaft direction to refine tip position.
+    Returns (x, y) in pixel coordinates.
+    """
+    if not shafts:
+        return tip['cx'], tip['cy']
 
-#     nearest = min(shafts, key=lambda s: np.sqrt(
-#         (tip['cx'] - s['cx'])**2 + (tip['cy'] - s['cy'])**2
-#     ))
-#     dist = np.sqrt(
-#         (tip['cx'] - nearest['cx'])**2 +
-#         (tip['cy'] - nearest['cy'])**2
-#     )
+    nearest = min(shafts, key=lambda s: np.sqrt(
+        (tip['cx'] - s['cx'])**2 + (tip['cy'] - s['cy'])**2
+    ))
+    dist = np.sqrt(
+        (tip['cx'] - nearest['cx'])**2 +
+        (tip['cy'] - nearest['cy'])**2
+    )
 
-#     if dist > 50:
-#         return tip['cx'], tip['cy']
+    if dist > 50:
+        return tip['cx'], tip['cy']
 
-#     # Direction vector FROM shaft center TOWARD tip (always correct direction)
-#     dx = tip['cx'] - nearest['cx']
-#     dy = tip['cy'] - nearest['cy']
-#     norm = np.sqrt(dx**2 + dy**2)
-#     if norm == 0:
-#         return tip['cx'], tip['cy']
-#     dx, dy = dx / norm, dy / norm  # unit vector
+    # Direction vector FROM shaft center TOWARD tip (always correct direction)
+    dx = tip['cx'] - nearest['cx']
+    dy = tip['cy'] - nearest['cy']
+    norm = np.sqrt(dx**2 + dy**2)
+    if norm == 0:
+        return tip['cx'], tip['cy']
+    dx, dy = dx / norm, dy / norm  # unit vector
 
-#     # Project half the shaft length along that direction from shaft center
-#     length = max(nearest['w'], nearest['h'])
-#     rx = nearest['cx'] + dx * length / 2
-#     ry = nearest['cy'] + dy * length / 2
+    # Project half the shaft length along that direction from shaft center
+    length = max(nearest['w'], nearest['h'])
+    rx = nearest['cx'] + dx * length / 2
+    ry = nearest['cy'] + dy * length / 2
 
-#     # Weighted blend — high confidence tip barely moves, low confidence moves more
-#     w = tip['conf']
-#     final_x = tip['cx'] * w + rx * (1 - w)
-#     final_y = tip['cy'] * w + ry * (1 - w)
+    # Weighted blend — high confidence tip barely moves, low confidence moves more
+    w = tip['conf']
+    final_x = tip['cx'] * w + rx * (1 - w)
+    final_y = tip['cy'] * w + ry * (1 - w)
 
-#     return final_x, final_y
+    return final_x, final_y
 
 
 def score_tip(tip_x, tip_y, center, radius):

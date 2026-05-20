@@ -1,6 +1,6 @@
 import cv2
 import matplotlib.pyplot as plt
-from config import RED_ZONE_RATIO, WA_122_RINGS
+from config import WA_122_RINGS
 
 COLORS = {
     'arrow_tip':     (0,   255, 0),
