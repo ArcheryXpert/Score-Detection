@@ -115,7 +115,7 @@ def _save_debug_failure(image, masks, closed, clean, reason, zone_name):
     """Save a debug figure when detection fails early."""
     empty_img = np.zeros((10, 10, 3), dtype=np.uint8)
     combined_mask = masks[-1] if masks else np.zeros(image.shape[:2], dtype=np.uint8)
-    save_path = IMAGES_DIR / f'perspective_steps{zone_name}.png'
+    save_path = IMAGES_DIR / f'perspective_steps_{zone_name}.png'
 
     images_and_titles = [
         (cv2.cvtColor(image, cv2.COLOR_BGR2RGB), '1. Original Image', None),
