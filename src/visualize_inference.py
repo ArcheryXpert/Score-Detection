@@ -40,9 +40,9 @@ def visualize_by_class(image_path, conf_threshold=0.25):
         print(f"Detected {name} with confidence {conf:.2f} at [{x1}, {y1}, {x2}, {y2}]")
 
     classes = list(model.names.values())
-    fig, axes = plt.subplots(1, len(classes), figsize=(5 * len(classes), 6))
+    fig, axes = plt.subplots(1, len(classes), figsize=(5 * len(classes), 6), squeeze=False)
 
-    for ax, cls_name in zip(axes, classes):
+    for ax, cls_name in zip(axes[0], classes):
 
         img_copy = image.copy()
         color = COLORS.get(cls_name, (255, 255, 255))

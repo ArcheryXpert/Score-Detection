@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live arrow map</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --ink: #16181b; --soft: #5b6168; --line: #d5d8d6; --paper: #f4f4f2; --focus: #0b63ce; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.45 "Segoe UI", Roboto, Arial, sans-serif; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  form { display: flex; gap: 8px; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--line); background: #fff; }
+  form label { font-weight: 700; white-space: nowrap; }
+  form input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid #9aa09d; border-radius: 4px; }
+  form button { padding: 8px 18px; border: 0; border-radius: 4px; background: var(--ink); color: #fff; font-weight: 600; }
+  main { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(340px, 1fr); gap: 20px; padding: 16px 20px 32px; max-width: 1800px; margin: 0 auto; }
+  h1 { font-size: 17px; margin: 0 0 8px; }
+  video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; }
+  #status { margin: 8px 0 0; color: var(--soft); min-height: 1.45em; }
+  #status.error { color: #b3261e; font-weight: 600; }
+  #warnings { margin: 6px 0 0; padding-left: 18px; color: var(--soft); font-size: 13px; }
+  .score { display: grid; grid-template-columns: 1fr auto 1fr; gap: 14px; align-items: center; margin: 14px 0; padding: 10px 0; border-block: 1px solid var(--line); }
+  .side { display: flex; gap: 8px; align-items: center; font-weight: 700; overflow-wrap: anywhere; }
+  .side:last-child { flex-direction: row-reverse; text-align: right; }
+  .dot { flex: none; width: 14px; height: 14px; border-radius: 50%; }
+  .points { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+  .points small { display: block; font-size: 12px; font-weight: 400; color: var(--soft); text-align: center; margin-top: 4px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+  .bar button { padding: 5px 11px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+  .bar button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .bar .gap { flex: 1; }
+  #target { display: block; width: 100%; max-height: 66vh; }
+  #latest { min-height: 1.45em; margin: 6px 0 0; text-align: center; font-weight: 600; }
+  .new { animation: land 1.6s ease-out; }
+  @keyframes land { from { stroke: #16181b; stroke-width: 7; stroke-opacity: .9; } to { stroke-opacity: 0; stroke-width: 0; } }
+  @media (prefers-reduced-motion: reduce) { .new { animation: none; } }
+  .sets { display: grid; gap: 10px; }
+  .set { display: grid; grid-template-columns: 78px 1fr auto; gap: 10px; align-items: center; }
+  .set strong { font-size: 14px; }
+  .arrows { display: flex; flex-wrap: wrap; gap: 5px; }
+  .arrow { display: flex; align-items: center; gap: 6px; padding: 2px 9px 2px 3px; border: 1px solid var(--line); border-radius: 14px; background: #fff; font-variant-numeric: tabular-nums; }
+  .arrow i { min-width: 20px; height: 20px; border-radius: 10px; color: #fff; font: 700 12px/20px "Segoe UI", Roboto, Arial, sans-serif; text-align: center; }
+  .total { font-variant-numeric: tabular-nums; font-weight: 600; }
+  @media (max-width: 900px) {
+    main { display: flex; flex-direction: column; gap: 0; padding: 12px; }
+    section { display: contents; }              /* so that the target can stand right below the video */
+    #score, #sets { order: 1; }
+    #tabs { margin-top: 8px; }
+    #target { max-height: 52vh; }
+    form { flex-wrap: wrap; } form input { flex-basis: 100%; }
+  }
+</style>
+</head>
+<body>
+<form id="open">
+  <label for="url">YouTube match</label>
+  <input id="url" type="url" required placeholder="https://www.youtube.com/watch?v=..." autocomplete="off">
+  <button>Watch</button>
+</form>
+<main>
+  <section aria-label="Video">
+    <h1 id="title">Paste a link to an archery match</h1>
+    <video id="video" controls muted playsinline></video>
+    <p id="status" role="status"></p>
+    <ul id="warnings"></ul>
+    <div class="score" id="score" hidden></div>
+    <div class="sets" id="sets"></div>
+  </section>
+  <section aria-label="Target">
+    <div class="bar" id="tabs"></div>
+    <svg id="target" viewBox="-63 -63 126 126" role="img" aria-label="Target with the arrows shot so far">
+      <!--TARGET--><g id="arrows"></g>
+    </svg>
+    <p id="latest" aria-live="polite"></p>
+  </section>
+</main>
+<script>
+const COLOURS = /*COLOURS*/null
+const FACE_RADIUS_CM = 61
+const POLL_MS = 700
+const FULL = 63, CENTRE = 28               // half the width shown, in cm
+const $ = id => document.getElementById(id)
+const video = $('video')
+
+let match = null        // latest status from the server
+let updates = []        // {time, result}: what was known once that much video had been seen
+let shown = null        // the result on screen
+let choice = 'live'     // 'live' follows the match, 'all', or a set number
+let zoomed = false
+let drawn = new Set()   // arrows already on the target, so that only new ones flash
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props)
+  node.append(...children)
+  return node
+}
+function svg(tag, attributes, ...children) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag)
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value)
+  node.append(...children)
+  return node
+}
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+const colour = team => COLOURS.teams[shown.teams.indexOf(team)] ?? COLOURS.unknown
+const setName = number => shown.sets.find(s => s.set === number)?.name ?? `Set ${number}`
+const setNumbers = () => [...new Set(shown.arrows.map(a => a.set))].sort((a, b) => a - b)
+const order = arrow => shown.arrows.filter(a => a.set === arrow.set && a.id <= arrow.id).length
+
+function resultAt(time) {
+  let low = 0, high = updates.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (updates[middle].time <= time) low = middle + 1; else high = middle
+  }
+  return low ? updates[low - 1].result : null
+}
+
+function describe(a) {
+  const where = a.x === null ? 'position not found' : `${a.radius_cm.toFixed(1)} cm from the centre`
+  const score = a.official === null && a.official_sum === null ? `${a.score ?? '?'} from the picture` : a.score
+  return `${setName(a.set)}, arrow ${order(a)}: ${a.team ?? 'team not known yet'}, ${score}, ${where}`
+}
+
+function drawTabs() {
+  const button = (text, pressed, action) => {
+    const node = el('button', { type: 'button', textContent: text, onclick: () => { action(); draw(true) } })
+    node.setAttribute('aria-pressed', pressed)
+    return node
+  }
+  $('tabs').replaceChildren(
+    button('Live set', choice === 'live', () => choice = 'live'),
+    ...setNumbers().map(n => button(setName(n), choice === n, () => choice = n)),
+    button('All arrows', choice === 'all', () => choice = 'all'),
+    el('span', { className: 'gap' }),
+    button('Enlarge centre', zoomed, () => zoomed = !zoomed))
+}
+
+function drawTarget(quiet) {
+  const half = zoomed ? CENTRE : FULL
+  $('target').setAttribute('viewBox', `${-half} ${-half} ${2 * half} ${2 * half}`)
+  const current = choice === 'live' ? shown.arrows.at(-1)?.set : choice
+  const visible = shown.arrows.filter(a => a.x !== null && (choice === 'all' || a.set === current))
+  const size = (choice === 'all' ? 1.7 : 2.6) * half / FULL
+  $('arrows').replaceChildren(...visible.map(a => {
+    const x = a.x * FACE_RADIUS_CM, y = a.y * FACE_RADIUS_CM
+    const parts = [svg('title', {}, describe(a))]
+    if (!quiet && !drawn.has(a.time))
+      parts.push(svg('circle', { class: 'new', cx: x, cy: y, r: size * 1.7, fill: 'none', 'stroke-width': 0 }))
+    parts.push(svg('circle', { cx: x, cy: y, r: size, fill: colour(a.team), stroke: '#fff', 'stroke-width': size * .18 }))
+    parts.push(choice === 'all'
+      ? svg('circle', { cx: x, cy: y, r: size * .22, fill: '#fff' })
+      : svg('text', { x, y: y + size * .37, 'font-size': size * 1.1, 'font-weight': 700, 'text-anchor': 'middle', fill: '#fff' }, order(a)))
+    return svg('g', {}, ...parts)
+  }))
+  drawn = new Set(shown.arrows.filter(a => a.x !== null).map(a => a.time))
+  const last = visible.at(-1)
+  $('latest').textContent = last ? describe(last) : shown.arrows.length ? '' : 'No arrow yet'
+}
+
+function drawScore() {
+  const [a, b] = shown.teams
+  $('score').hidden = !b
+  if (!b) return
+  const side = team => {
+    const dot = el('span', { className: 'dot' })
+    dot.style.background = colour(team)
+    return el('div', { className: 'side' }, dot, team)
+  }
+  const points = el('div', { className: 'points' }, `${shown.set_points[a] ?? 0} : ${shown.set_points[b] ?? 0}`,
+    el('small', { textContent: 'set points' }))
+  $('score').replaceChildren(side(a), points, side(b))
+}
+
+function drawSets() {
+  $('sets').replaceChildren(...setNumbers().map(number => {
+    const chips = shown.arrows.filter(a => a.set === number).map(a => {
+      const tag = el('i', { textContent: order(a) })
+      tag.style.background = colour(a.team)
+      const chip = el('button', { type: 'button', className: 'arrow', title: `${describe(a)}. Click to watch it.`,
+        onclick: () => { video.currentTime = Math.max(0, a.time - 1); choice = number; draw(true) } }, tag, String(a.score ?? '?'))
+      return chip
+    })
+    const totals = shown.sets.find(s => s.set === number)?.totals
+    return el('div', { className: 'set' }, el('strong', { textContent: setName(number) }),
+      el('div', { className: 'arrows' }, ...chips),
+      el('span', { className: 'total', textContent: totals ? shown.teams.map(t => totals[t]).join(' : ') : '' }))
+  }))
+}
+
+function draw(quiet = false) {
+  if (!shown) return
+  drawTabs(); drawTarget(quiet); drawScore(); drawSets()
+}
+
+function follow(quiet = false) {
+  const result = resultAt(video.currentTime)
+  if (result && result !== shown) { shown = result; draw(quiet) }
+  drawStatus()
+}
+
+function drawStatus() {
+  if (!match) return
+  const behind = video.currentTime - match.analysed
+  const text = {
+    'downloading': `Downloading the video: ${Math.round(match.progress * 100)}%`,
+    'reading scoreboard': 'Reading the scoreboard. The video starts in a moment.',
+    'scoring': behind > 1 ? `Detection is ${Math.round(behind)} s behind the video. Arrows will appear late.`
+      : `Detecting arrows: ${clock(match.analysed)} of ${clock(match.duration ?? 0)} analysed`,
+    'done': 'The whole video is analysed.',
+    'failed': `This video could not be scored: ${match.error}`,
+  }[match.state]
+  if ($('status').textContent !== text) $('status').textContent = text
+  $('status').classList.toggle('error', match.state === 'failed')
+}
+
+function reset(id) {
+  updates = []; shown = null; choice = 'live'; drawn = new Set()
+  for (const part of ['arrows', 'sets', 'tabs', 'warnings', 'latest']) $(part).replaceChildren()
+  $('score').hidden = true
+  video.removeAttribute('src'); video.load()
+}
+
+function take(next) {
+  if (!next) return
+  if (match?.id !== next.id) { reset(); $('url').value = next.url }
+  match = next
+  updates.push(...next.updates)
+  $('title').textContent = next.title ?? (next.state === 'failed' ? 'No match loaded' : 'Loading the match')
+  $('warnings').replaceChildren(...next.warnings.map(w => el('li', { textContent: w })))
+  if (['scoring', 'done'].includes(next.state) && !video.getAttribute('src')) {
+    video.src = `/video/${next.id}`
+    video.play().catch(() => {})     // the browser may insist on a click first
+  }
+  follow()
+}
+
+async function poll() {
+  try {
+    const response = await fetch(`/api/match?id=${match?.id ?? ''}&after=${updates.length}`)
+    const next = await response.json()
+    // An answer that was on its way when another match was opened, or came twice, is dropped.
+    if (next && (next.id !== match?.id || next.next - next.updates.length === updates.length)) take(next)
+  } catch {
+    $('status').textContent = 'The program is not running any more. Start live.py again.'
+    $('status').classList.add('error')
+  }
+  setTimeout(poll, POLL_MS)
+}
+
+$('open').addEventListener('submit', async event => {
+  event.preventDefault()
+  const response = await fetch('/api/match', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: $('url').value }) })
+  const next = await response.json()
+  if (!response.ok) {
+    $('status').textContent = next.error
+    $('status').classList.add('error')
+  } else if (next.id !== match?.id) take(next)
+})
+video.addEventListener('seeked', () => follow(true))
+function tick() { if (!video.paused) follow(); requestAnimationFrame(tick) }
+tick()
+poll()
+</script>
+</body>
+</html>

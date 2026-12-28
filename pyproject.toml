@@ -1,11 +1,21 @@
 [project]
 name = "score-detection"
 version = "0.1.0"
-description = "Add your description here"
+description = "Archery scoring from target photos and match videos"
 readme = "README.md"
-requires-python = ">=3.14"
+# rapidocr-onnxruntime, which reads the scoreboard, has no release for Python 3.13 or newer.
+requires-python = ">=3.12,<3.13"
 dependencies = [
     "matplotlib>=3.10.9",
     "opencv-python>=4.13.0.92",
+    "rapidocr-onnxruntime>=1.4.4",
     "ultralytics>=8.4.46",
+    "yt-dlp[default]>=2026.12.12",
 ]
+
+[dependency-groups]
+dev = ["pytest>=9.2.0"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

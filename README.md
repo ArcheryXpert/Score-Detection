@@ -7,8 +7,78 @@ This project transitions archery scoring from manual logging to a high-precision
 > For full methodology, architecture details, and complete breakdowns → [read the blog post](https://amrbr.github.io/writing/scoredetection/).
 ---
 
+## Score a match video
+
+Give it a YouTube link or a video file of an elimination match shown on television:
+
+```
+python score_video.py "https://www.youtube.com/watch?v=..." --title "Korea v China"
+```
+
+It finds each new arrow by comparing the target before and after the shot, reads the team, points and set points from
+the scoreboard graphic, and writes to `output/<video>/`:
+
+| File | Content |
+|---|---|
+| `match.svg`, `set-N.svg`, `shoot-off.svg` | The 10-ring target with every arrow where it landed, coloured by team |
+| `result.json` | Team, set, position, distance from the centre, score and check for every arrow |
+| `arrows/NN.jpg` | The video frame with the located arrow marked, to check by eye |
+
+The ring is measured from the picture and compared with the scoreboard. A difference is reported, never hidden.
+
+It needs one fixed camera per target, close-ups after each shot, and a scoreboard with two rows or two halves. A
+shoot-off with one arrow per side is read when the scoreboard has two halves.
+
+It was developed on three broadcasts: two team matches and one individual match that went to a shoot-off. The first run
+on the individual match failed until the code was changed for it, so check the result on any other broadcast. Arrows
+within a few millimetres of a line can be called differently from the judge.
+
+## Watch a match live
+
+```
+python live.py
+```
+
+This opens a page at `http://localhost:8010`. Paste a YouTube link, and the video plays next to the 10-ring target.
+Each arrow appears on the target as the video reaches it, numbered in the order it was shot and coloured by team. Tabs
+show one set at a time or the whole match.
+
+The video is downloaded first and its scoreboard is read before the first arrow, so there is a wait at the start. After
+that the analysis uses only the frames the video has already shown. An arrow can first appear at a rough position while
+the camera is still on the target, and it settles when the close-up ends.
+
+The page is only served to this computer. The limits listed above apply here as well.
+
+## Score photos from a phone near the target
+
+```
+python score_photos.py <folder>
+```
+
+The first photo in the folder must show the target without arrows. Every photo after it shows one more arrow. Number the
+files in the order they were taken. The phone may move a little between photos: the marks on the paper line them up. The
+scores are printed, and `output/<folder name>/` gets the same files as a match video.
+
+Only the gold, red and blue are searched. A photo in which no new arrow is found is reported, not guessed.
+
+## Score a photo
+
+```
+python main.py score <photo>
+```
+
+This needs detector weights in `models/best.pt`, which are not part of this repository. A model with a single
+`arrow_tip` class is enough: the centre and size of the target then come from the coloured rings.
+
+Run the tests with `python -m pytest`.
+
+---
+
 ## Table of Contents
 
+- [Score a match video](#score-a-match-video)
+- [Watch a match live](#watch-a-match-live)
+- [Score photos from a phone near the target](#score-photos-from-a-phone-near-the-target)
 - [Project Vision and Scope](#project-vision-and-scope)
 - [Data Engineering and Methodology](#data-engineering-and-methodology)
 - [Model Architecture: YOLO26](#model-architecture-yolo26)

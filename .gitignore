@@ -213,3 +213,6 @@ data/**
 
 models/**
 images/results/**
+
+# Results of score_video.py
+output/

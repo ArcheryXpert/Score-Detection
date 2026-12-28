@@ -8,6 +8,10 @@ from config import (
 )
 
 
+GOLD_REACH = 0.03    # a red piece this close to the gold (share of the image size) is part of the target
+EDGE_DEPTH = 0.01    # how far inside the outline a point still counts as its edge (share of the zone size)
+
+
 def _points_on_ellipse(center, axes, angle_deg):
     """Return four cardinal points on the rotated ellipse boundary."""
     cx, cy = center
@@ -69,6 +73,34 @@ def _find_largest_contour(binary_mask):
     return max(contours, key=cv2.contourArea)
 
 
+def _red_outline(hsv, red_mask):
+    """Return the points on the outer edge of the red zone, or None.
+
+    Arrow shafts can cut the red zone into pieces, and one piece alone fits a wrong ellipse. The pieces that
+    touch the gold belong to the target; other red areas, such as logos, do not.
+    """
+    largest = _find_largest_contour(red_mask)
+    gold_ranges = next(zone["ranges"] for zone in ZONE_DEFS if zone["name"] == "yellow")
+    _, gold_mask = _clean_mask(_create_zone_mask(hsv, gold_ranges)[0])
+    gold = _find_largest_contour(gold_mask)
+    if largest is None or gold is None:
+        return largest
+
+    reach = 2 * round(GOLD_REACH * max(red_mask.shape)) + 1
+    near_gold = np.zeros_like(red_mask)
+    cv2.drawContours(near_gold, [gold], -1, 255, -1)
+    near_gold = cv2.dilate(near_gold, np.ones((reach, reach), np.uint8))
+
+    contours, _ = cv2.findContours(red_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    pieces = [c for c in contours if near_gold[c[:, 0, 1], c[:, 0, 0]].any()]
+    if not pieces:
+        return largest
+    points = np.vstack(pieces)
+    hull = cv2.convexHull(points)
+    depth = np.array([cv2.pointPolygonTest(hull, (float(x), float(y)), True) for x, y in points[:, 0]])
+    return points[depth <= EDGE_DEPTH * np.sqrt(cv2.contourArea(hull))]
+
+
 def _fit_ellipse(contour):
     """Fit an ellipse to the contour if enough points are available."""
     if contour is None or len(contour) < 5:
@@ -107,6 +139,7 @@ def _plot_grid(images_and_titles, filename):
         ax.axis('off')
 
     plt.tight_layout()
+    IMAGES_DIR.mkdir(parents=True, exist_ok=True)
     plt.savefig(filename, dpi=150, bbox_inches='tight')
     plt.close()
 
@@ -153,7 +186,10 @@ def correct_perspective_contour(image, zone):
     combined_mask, range_masks = _create_zone_mask(hsv, ranges)
     closed_mask, clean_mask = _clean_mask(combined_mask)
 
-    largest_contour = _find_largest_contour(clean_mask)
+    if zone['name'] == 'red':
+        largest_contour = _red_outline(hsv, clean_mask)
+    else:
+        largest_contour = _find_largest_contour(clean_mask)
     if largest_contour is None:
         print(f"  No contours found for zone '{zone['name']}'")
         _save_debug_failure(image, range_masks, closed_mask, clean_mask,
@@ -178,7 +214,8 @@ def correct_perspective_contour(image, zone):
     )
 
     contour_img = image.copy()
-    cv2.drawContours(contour_img, [largest_contour], -1, (0, 255, 0), 3)
+    for x, y in largest_contour[:, 0]:
+        cv2.circle(contour_img, (int(x), int(y)), 2, (0, 255, 0), -1)
     cv2.ellipse(contour_img, ellipse, (255, 0, 0), 3)
     cv2.circle(contour_img, (int(center[0]), int(center[1])), 5, (0, 255, 255), -1)
 
